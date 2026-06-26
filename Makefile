@@ -3,7 +3,7 @@
 # ----------------------------
 PROJECT_NAME := $(notdir $(subst \,/,$(CURDIR)))
 # MUST MATCH your top-level Verilog module name!
-TOP		:= div
+TOP		:= mul32
 
 # ----------------------------
 # Tang Nano 1K Hardware Config
