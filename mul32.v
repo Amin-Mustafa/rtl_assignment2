@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 
-module mult32 (
+module mul32 (
     input  wire        clk,
     input  wire        rst_n,
     input  wire        start,

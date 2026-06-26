@@ -6,14 +6,14 @@ module tb_fast_alu();
     reg  [31:0] B;
     reg  [3:0]  ALU_Op;
     
-    wire [31:0] Result;
+    wire [31:0] result;
 
     // Instantiate the Device Under Test (DUT)
     fast_alu dut (
         .A(A),
         .B(B),
         .ALU_Op(ALU_Op),
-        .Result(Result)
+        .result(result)
     );
 
     // Helper task to run a test and format the output
@@ -29,7 +29,7 @@ module tb_fast_alu();
             
             #10; // Wait for combinational logic to settle
             
-            $display("[TEST %s] A: %h, B: %h | Result: %h", op_name, A, B, Result);
+            $display("[TEST %s] A: %h, B: %h | result: %h", op_name, A, B, result);
         end
     endtask
 

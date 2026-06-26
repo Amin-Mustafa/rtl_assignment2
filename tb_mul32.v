@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-module tb_mult32 ();
+module tb_mul32 ();
 
     reg         clk;
     reg         rst_n;
@@ -12,7 +12,7 @@ module tb_mult32 ();
     wire        ready;
 
     // Instantiate the Device Under Test (DUT)
-    mult32 dut (
+    mul32 dut (
         .clk(clk),
         .rst_n(rst_n),
         .start(start),
@@ -81,7 +81,7 @@ module tb_mult32 ();
     // VCD Dump for waveform viewing
     initial begin
         $dumpfile("build/waves.vcd");
-        $dumpvars(0, tb_mult32);
+        $dumpvars(0, tb_mul32);
     end
 
 endmodule

@@ -5,7 +5,7 @@ module fast_alu (
     input  wire [31:0] B,
     input  wire [3:0]  ALU_Op,
     
-    output reg  [31:0] Result
+    output reg  [31:0] result
 );
 
     // Opcodes
@@ -36,15 +36,15 @@ module fast_alu (
     // Output selection mux
     always @(*) begin
         case (ALU_Op)
-            OP_ADD: Result = add_sub_res;
-            OP_SUB: Result = add_sub_res;
-            OP_AND: Result = and_res;
-            OP_OR:  Result = or_res;
-            OP_XOR: Result = xor_res;
-            OP_SLL: Result = sll_res;
-            OP_SRL: Result = srl_res;
-            OP_SRA: Result = sra_res;
-            default: Result = 32'd0;
+            OP_ADD: result = add_sub_res;
+            OP_SUB: result = add_sub_res;
+            OP_AND: result = and_res;
+            OP_OR:  result = or_res;
+            OP_XOR: result = xor_res;
+            OP_SLL: result = sll_res;
+            OP_SRL: result = srl_res;
+            OP_SRA: result = sra_res;
+            default: result = 32'd0;
         endcase
     end
 endmodule
