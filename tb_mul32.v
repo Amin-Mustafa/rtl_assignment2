@@ -80,7 +80,7 @@ module tb_mult32 ();
 
     // VCD Dump for waveform viewing
     initial begin
-        $dumpfile("build/waves_mult.vcd");
+        $dumpfile("build/waves.vcd");
         $dumpvars(0, tb_mult32);
     end
 
