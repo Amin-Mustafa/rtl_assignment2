@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-module tb_execution_unit();
+module tb_control_unit();
 
     reg         clk;
     reg         rst_n;
@@ -15,7 +15,7 @@ module tb_execution_unit();
     wire        DivZero;
 
     // Instantiate
-    execution_unit dut (
+    control_unit dut (
         .clk(clk),
         .rst_n(rst_n),
         .A(A),
@@ -36,21 +36,27 @@ module tb_execution_unit();
         input [3:0]  test_op;
         input [8*4:1] op_name;
         begin
+            // 1. Issue the instruction (Setup on negedge)
             @(negedge clk);
             A        = test_a;
             B        = test_b;
             ALU_Op   = test_op;
-            valid_in = 1'b1;
+            valid_in = 1'b1; // Assert Issue Strobe
 
+            // 2. Wait for the posedge so the Master FSM latches it
             @(posedge clk);
             
-            // If Ready dropped to 0 combinationally, we stall
+            // 3. THE FIX: Drop valid_in immediately so we don't infinitely re-trigger
+            @(negedge clk);
+            valid_in = 1'b0; 
+
+            // 4. Hazard Logic: If the FSM pulled Ready low, stall the pipeline
             if (Ready == 1'b0) begin
                 wait(Ready == 1'b1);
-                @(posedge clk); // Align to the exact cycle the data becomes valid
+                @(posedge clk); // Align perfectly for the result print
             end
 
-            // Print the correctly latched Result with custom formatting
+            // 5. Print the correctly latched Result
             if (ALU_Op == 4'b1001) begin
                 if (DivZero)
                     $display("[%s] EXCEPTION: Divide by Zero! A: %10d | Q: %h, R: %h", 
@@ -65,9 +71,6 @@ module tb_execution_unit();
             else begin
                 $display("[%s] A: %10d, B: %10d | Result:  %16h", op_name, test_a, test_b, Result[31:0]);
             end
-
-            @(negedge clk);
-            valid_in = 1'b0;
         end
     endtask
 
@@ -117,8 +120,8 @@ module tb_execution_unit();
 
     // VCD Dump for waveform viewing
     initial begin
-        $dumpfile("build/waves_exec_unit.vcd");
-        $dumpvars(0, tb_execution_unit);
+        $dumpfile("build/waves.vcd");
+        $dumpvars(0, tb_control_unit);
     end
 
 endmodule
