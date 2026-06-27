@@ -16,10 +16,20 @@ module control_unit (
 
     localparam OP_MULT = 4'b1000;
     localparam OP_DIV  = 4'b1001;
+    localparam OP_MFHI = 4'b1010; // Move From HI
+    localparam OP_MFLO = 4'b1011; // Move From LO
 
     wire is_mult = (ALU_Op == OP_MULT);
     wire is_div  = (ALU_Op == OP_DIV);
-    wire is_fast = (!is_mult && !is_div);
+    wire is_mfhi = (ALU_Op == OP_MFHI);
+    wire is_mflo = (ALU_Op == OP_MFLO);
+    wire is_fast = (!is_mult && !is_div && !is_mfhi && !is_mflo);
+
+    reg [31:0] HI;
+    reg [31:0] LO;
+
+    reg [31:0] op_A;
+    reg [31:0] op_B;
 
     wire [31:0] fast_res;
     wire [63:0] mult_res;
@@ -27,6 +37,9 @@ module control_unit (
     
     wire mult_ready, div_ready, internal_div_zero;
     reg mult_start, div_start;
+    
+    reg bg_is_mult; 
+    reg bg_is_div;
 
     fast_alu U_FAST (
         .A(A), .B(B), .ALU_Op(ALU_Op), .result(fast_res)
@@ -34,13 +47,13 @@ module control_unit (
 
     mul32 U_MULT (
         .clk(clk), .rst_n(rst_n), .start(mult_start),
-        .multiplicand(A), .multiplier(B), 
+        .multiplicand(op_A), .multiplier(op_B), 
         .product(mult_res), .ready(mult_ready)
     );
 
     div32 U_DIV (
         .clk(clk), .rst_n(rst_n), .start(div_start),
-        .dividend(A), .divisor(B), 
+        .dividend(op_A), .divisor(op_B), 
         .quotient(div_quo), .remainder(div_rem), 
         .ready(div_ready), .div_by_zero(internal_div_zero)
     );
@@ -50,15 +63,20 @@ module control_unit (
     localparam S_WAIT  = 2'b10;
     reg [1:0] state;
 
-    wire busy = (state != S_IDLE) || (valid_in && !is_fast);
+    wire bg_active = (state != S_IDLE);
+
+    wire data_hazard       = valid_in && (is_mfhi || is_mflo) && bg_active;
+    wire structural_hazard = valid_in && (is_mult || is_div) && bg_active;
+
+    // The CPU pipeline stalls only if there is a detected hazard.
+    assign Ready = !(data_hazard || structural_hazard);
     
-    assign Ready   = !busy;
-    assign DivZero = is_div ? internal_div_zero : 1'b0;
+    assign DivZero = internal_div_zero; // Only flag on division
 
     always @(*) begin
-        if (is_mult)      Result = mult_res;
-        else if (is_div)  Result = {div_rem, div_quo};
-        else              Result = {32'd0, fast_res}; 
+        if (is_mfhi)      Result = HI;
+        else if (is_mflo) Result = LO;
+        else              Result = fast_res; // Default for ADD, SUB, etc.
     end
 
     always @(posedge clk or negedge rst_n) begin
@@ -66,15 +84,32 @@ module control_unit (
             state      <= S_IDLE;
             mult_start <= 1'b0;
             div_start  <= 1'b0;
+            bg_is_mult <= 1'b0;
+            bg_is_div  <= 1'b0;
+            HI <= 32'd0;
+            LO <= 32'd0;
+            op_A <= 32'd0;
+            op_B <= 32'd0;
         end else begin
             case (state)
                 S_IDLE: begin
                     mult_start <= 1'b0;
                     div_start  <= 1'b0;
                     
-                    if (valid_in && !is_fast) begin
-                        if (is_mult) mult_start <= 1'b1;
-                        if (is_div)  div_start  <= 1'b1;
+                    // Only start if we received a valid instruction AND we aren't stalling
+                    if (valid_in && (is_mult || is_div) && Ready) begin
+                        op_A <= A;
+                        op_B <= B;
+                        if (is_mult) begin 
+                            mult_start <= 1'b1; 
+                            bg_is_mult <= 1'b1; 
+                            bg_is_div  <= 1'b0;
+                        end
+                        if (is_div) begin 
+                            div_start  <= 1'b1; 
+                            bg_is_div  <= 1'b1;
+                            bg_is_mult <= 1'b0;
+                        end
                         state <= S_START;
                     end
                 end
@@ -86,8 +121,15 @@ module control_unit (
                 end
 
                 S_WAIT: begin
-                    // Wait for the specific sub-module to finish its calculation
-                    if ((is_mult && mult_ready) || (is_div && div_ready)) begin
+                    // When the specific background unit finishes, latch results to HI/LO
+                    if (bg_is_mult && mult_ready) begin
+                        HI    <= mult_res[63:32];
+                        LO    <= mult_res[31:0];
+                        state <= S_IDLE;
+                    end 
+                    else if (bg_is_div && div_ready) begin
+                        HI    <= div_rem;
+                        LO    <= div_quo;
                         state <= S_IDLE;
                     end
                 end

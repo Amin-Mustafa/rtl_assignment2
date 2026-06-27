@@ -10,67 +10,84 @@ module tb_control_unit();
     reg  [3:0]  ALU_Op;
     reg         valid_in;
     
-    wire [63:0] Result;
+    wire [31:0] Result;
     wire        Ready;
     wire        DivZero;
 
-    // Instantiate
+    // --------------------------------------------------------
+    // OPCODE DEFINITIONS (For Testbench Readability)
+    // --------------------------------------------------------
+    localparam OP_ADD  = 4'b0000;
+    localparam OP_SUB  = 4'b0001;
+    localparam OP_AND  = 4'b0010;
+    localparam OP_XOR  = 4'b0100;
+    localparam OP_SLL  = 4'b0101;
+    
+    localparam OP_MULT = 4'b1000;
+    localparam OP_DIV  = 4'b1001;
+    localparam OP_MFHI = 4'b1010;
+    localparam OP_MFLO = 4'b1011;
+
+    // Instantiate the DUT
     control_unit dut (
-        .clk(clk),
-        .rst_n(rst_n),
-        .A(A),
-        .B(B),
-        .ALU_Op(ALU_Op),
-        .valid_in(valid_in),
-        .Result(Result),
-        .Ready(Ready),
-        .DivZero(DivZero)
+        .clk(clk), .rst_n(rst_n), .A(A), .B(B), .ALU_Op(ALU_Op),
+        .valid_in(valid_in), .Result(Result), .Ready(Ready), .DivZero(DivZero)
     );
 
     // 100MHz Clock
     always #5 clk = ~clk;
 
+    // --------------------------------------------------------
+    // PIPELINE SIMULATOR & ANNOTATOR TASK
+    // --------------------------------------------------------
     task issue_instruction;
         input [31:0] test_a;
         input [31:0] test_b;
         input [3:0]  test_op;
-        input [8*4:1] op_name;
+        input [8*6:1] op_name; 
         begin
-            // 1. Issue the instruction (Setup on negedge)
+            // Setup on the falling edge (mimics physical setup time)
             @(negedge clk);
             A        = test_a;
             B        = test_b;
             ALU_Op   = test_op;
-            valid_in = 1'b1; // Assert Issue Strobe
+            valid_in = 1'b1;
 
-            // 2. Wait for the posedge so the Master FSM latches it
-            @(posedge clk);
-            
-            // 3. THE FIX: Drop valid_in immediately so we don't infinitely re-trigger
-            @(negedge clk);
-            valid_in = 1'b0; 
+            // WAIT for the combinational hazard logic to settle
+            #1; 
 
-            // 4. Hazard Logic: If the FSM pulled Ready low, stall the pipeline
+            // Hazard Detection (Evaluated cleanly before the posedge)
             if (Ready == 1'b0) begin
+                $display("   >>> [PIPELINE STALL] Hazard detected! Freezing CPU for %s...", op_name);
+                
+                // The CPU freezes. Wait until the background unit finishes and Ready goes high.
                 wait(Ready == 1'b1);
-                @(posedge clk); // Align perfectly for the result print
             end
 
-            // 5. Print the correctly latched Result
-            if (ALU_Op == 4'b1001) begin
-                if (DivZero)
-                    $display("[%s] EXCEPTION: Divide by Zero! A: %10d | Q: %h, R: %h", 
-                             op_name, test_a, Result[31:0], Result[63:32]);
-                else
-                    $display("[%s] A: %10d, B: %10d | Q: %10d, R: %10d", 
-                             op_name, test_a, test_b, Result[31:0], Result[63:32]);
-            end 
-            else if (ALU_Op == 4'b1000) begin
-                $display("[%s] A: %10d, B: %10d | Product: %16h", op_name, test_a, test_b, Result);
-            end 
-            else begin
-                $display("[%s] A: %10d, B: %10d | Result:  %16h", op_name, test_a, test_b, Result[31:0]);
-            end
+            @(posedge clk);
+
+            // Wait 1ns to ensure the DUT's FSM safely captured valid_in=1
+            #1; 
+
+            // 6. Formatted Output Annotation
+            case (test_op)
+                OP_MULT: 
+                    $display("[BG LAUNCH] %s : %10d * %10d (Calculating in background...)", op_name, test_a, test_b);
+                OP_DIV:  
+                    $display("[BG LAUNCH] %s : %10d / %10d (Calculating in background...)", op_name, test_a, test_b);
+                OP_MFHI: 
+                    if (DivZero)
+                        $display("[FETCH HI ] %s : REMAINDER = %10d (EXCEPTION: Div By Zero!)", op_name, Result);
+                    else
+                        $display("[FETCH HI ] %s : Read HI   = %10d (Hex: %8h)", op_name, Result, Result);
+                OP_MFLO: 
+                    $display("[FETCH LO ] %s : Read LO   = %10d (Hex: %8h)", op_name, Result, Result);
+                default: 
+                    $display("[FAST EXEC] %s : A=%8h, B=%8h | Result = %8h", op_name, test_a, test_b, Result);
+            endcase
+            
+            // Clear the bus for the next cycle
+            valid_in = 1'b0;
         end
     endtask
 
@@ -78,50 +95,55 @@ module tb_control_unit();
     // TEST VECTORS
     // --------------------------------------------------------
     initial begin
-        // System Reset
-        clk      = 0;
-        rst_n    = 0;
-        A        = 0;
-        B        = 0;
-        ALU_Op   = 0;
-        valid_in = 0;
+        clk = 0; rst_n = 0; A = 0; B = 0; ALU_Op = 0; valid_in = 0;
+        #25 rst_n = 1; 
+
+        // Issue MULT (100 * 5). Does not stall.
+        issue_instruction(32'd100, 32'd5, OP_MULT, "MULT  ");
         
-        #25 rst_n = 1; // Release reset async to clock
-
-        $display("\n=== FAST PATH TESTS ===");
-        issue_instruction(32'd100, 32'd25, 4'b0000, "ADD ");
-        issue_instruction(32'd100, 32'd25, 4'b0001, "SUB ");
-        issue_instruction(32'hFFFFFFFF, 32'h0000000F, 4'b0010, "AND ");
-
-        $display("\n=== MULTIPLIER TESTS ===");
-        issue_instruction(32'd10,  32'd15, 4'b1000, "MULT"); // Normal
-        issue_instruction(32'd999, 32'd0,  4'b1000, "MULT"); // Multiply by zero
-        issue_instruction(32'hFFFFFFFF, 32'd2, 4'b1000, "MULT"); // Large number * 2
-
-        $display("\n=== DIVIDER TESTS ===");
-        issue_instruction(32'd105, 32'd10, 4'b1001, "DIV "); // Normal (Q:10, R:5)
-        issue_instruction(32'd10,  32'd105, 4'b1001, "DIV "); // Divisor larger than dividend (Q:0, R:10)
+        // Fast ops run instantly while MULT computes
+        issue_instruction(32'd10,  32'd10, OP_ADD, "ADD   ");
+        issue_instruction(32'd50,  32'd25, OP_SUB, "SUB   ");
         
-        $display("\n=== EXCEPTIONS ===");
-        issue_instruction(32'd42,  32'd0,  4'b1001, "DIV0"); // Divide by Zero
+        // Attempt to read result. Stalls pipeline until MULT finishes.
+        issue_instruction(32'd0,   32'd0,  OP_MFLO, "MFLO  ");
 
-        $display("\n=== BACK-TO-BACK ===");
-        // Testing that the FSM recovers cleanly and allows fast ops immediately 
-        // after a slow op without accidentally swallowing cycles.
-        issue_instruction(32'd5,   32'd5,  4'b0000, "ADD ");
-        issue_instruction(32'd12,  32'd12, 4'b1000, "MULT");
-        issue_instruction(32'd20,  32'd10, 4'b0001, "SUB ");
-        issue_instruction(32'd100, 32'd3,  4'b1001, "DIV ");
-        issue_instruction(32'hFF,  32'd4,  4'b0101, "SLL "); // Fast shift right after DIV
+
+        // Max 32-bit uint * 2. 
+        // Expected 64-bit Product: 0x00000001_FFFFFFFE
+        issue_instruction(32'hFFFFFFFF, 32'd2, OP_MULT, "MULT  ");
+        
+        // Do some independent bitwise work
+        issue_instruction(32'hFFFF0000, 32'h0000FFFF, OP_AND, "AND   ");
+        
+        // Fetch lower 32 bits (Stalls here)
+        issue_instruction(32'd0, 32'd0, OP_MFLO, "MFLO  ");
+        // Fetch upper 32 bits (Instantly prints, as MULT is already done)
+        issue_instruction(32'd0, 32'd0, OP_MFHI, "MFHI  ");
+
+        // Issue Division by Zero (42 / 0)
+        issue_instruction(32'd42, 32'd0, OP_DIV, "DIV   ");
+        
+        // We can execute a fast shift before fetching the answer
+        issue_instruction(32'h00000001, 32'd4, OP_SLL, "SLL   ");
+
+        // Fetch quotient (Fallback for Div0 is 0xFFFFFFFF)
+        issue_instruction(32'd0, 32'd0, OP_MFLO, "MFLO  ");
+        // Fetch remainder (For Div0, remainder = original dividend = 42)
+        issue_instruction(32'd0, 32'd0, OP_MFHI, "MFHI  ");
+
+        // Launch a MULT
+        issue_instruction(32'd12, 32'd12, OP_MULT, "MULT  ");
+        
+        // Immediately try to launch a DIV before the MULT finishes.
+        // The Hazard Unit MUST stall this second launch!
+        issue_instruction(32'd100, 32'd2, OP_DIV, "DIV   ");
+        
+        // Retrieve the DIV answer once it finally runs
+        issue_instruction(32'd0, 32'd0, OP_MFLO, "MFLO  ");
 
         $display("\n=== All Tests Complete ===");
         $finish;
-    end
-
-    // VCD Dump for waveform viewing
-    initial begin
-        $dumpfile("build/waves.vcd");
-        $dumpvars(0, tb_control_unit);
     end
 
 endmodule
