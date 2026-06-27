@@ -146,4 +146,9 @@ module tb_control_unit();
         $finish;
     end
 
+    initial begin 
+        $dumpfile("build/control_waves.vcd");
+        $dumpvars(0, tb_control_unit);
+    end
+
 endmodule

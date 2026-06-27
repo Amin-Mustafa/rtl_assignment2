@@ -3,7 +3,7 @@
 # ----------------------------
 PROJECT_NAME := $(notdir $(subst \,/,$(CURDIR)))
 # MUST MATCH your top-level Verilog module name!
-TOP		:= control_unit
+TOP		?= control_unit
 
 # ----------------------------
 # Tang Nano 1K Hardware Config
@@ -25,6 +25,7 @@ SYNTH	= yosys
 PNR		= nextpnr-gowin
 PACK	= gowin_pack
 FLASHER	= openFPGALoader
+DOT_VIEW = xdot
 
 # ----------------------------
 # Directories & Flags
@@ -37,33 +38,41 @@ CFLAGS		= -g2012 -Wall
 # Sources (The Smart Filter)
 # ----------------------------
 # Find all .v and .sv files
-ALL_SRCS := $(shell find $(SRC_DIR) -name '*.v' -o -name '*.sv')
-# Hardware sources (Filters OUT anything starting with tb_)
-HW_SRCS	 := $(filter-out $tb_%/(SRC_DIR), $(ALL_SRCS))
+ALL_SRCS := $(shell find $(SRC_DIR) -maxdepth 1 -name '*.v' -o -name '*.sv')
+
+# Strips out any file path containing "tb_" to get just the hardware logic
+HW_SRCS  := $(filter-out %/tb_%.v %/tb_%.sv ./tb_%.v ./tb_%.sv, $(ALL_SRCS))
+
+# Automatically find the top-level testbench (supports .v or .sv)
+TOP_TB   := $(wildcard tb_$(TOP).v tb_$(TOP).sv)
+
+# Combine hardware sources with ONLY the top-level testbench
+SIM_SRCS := $(HW_SRCS) $(TOP_TB)
 
 # ----------------------------
 # Output Files
 # ----------------------------
 # Sim files
 OUT_FILE	= $(BUILD_DIR)/$(PROJECT_NAME).out
-VCD_FILE	= $(BUILD_DIR)/waves.vcd
+VCD_FILE	?= $(BUILD_DIR)/waves.vcd
 # Hardware files
 JSON_FILE	= $(BUILD_DIR)/$(PROJECT_NAME).json
 PACK_FILE	= $(BUILD_DIR)/$(PROJECT_NAME).pack
 FS_FILE		= $(BUILD_DIR)/$(PROJECT_NAME).fs
+DOT_FILE	= $(BUILD_DIR)/$(PROJECT_NAME).dot
 
 # ----------------------------
 # Build Targets
 # ----------------------------
-.PHONY: all sim view clean help tags synth pnr bitstream flash
+.PHONY: all sim view clean help tags synth pnr bitstream flash netlist
 
 # Default target: compile simulation
 all: $(OUT_FILE)
 
 # --- SIMULATION TARGETS ---
-$(OUT_FILE): $(ALL_SRCS) | $(BUILD_DIR)
-	@echo "[COMPILE SIM] $(ALL_SRCS)"
-	@$(CC) $(CFLAGS) -o $(OUT_FILE) $(ALL_SRCS)
+$(OUT_FILE): $(SIM_SRCS) | $(BUILD_DIR)
+	@echo "[COMPILE SIM] $(SIM_SRCS)"
+	@$(CC) $(CFLAGS) -o $(OUT_FILE) $(SIM_SRCS)
 
 sim: $(OUT_FILE)
 	@echo "[SIMULATE] Running $(PROJECT_NAME)..."
@@ -79,7 +88,7 @@ $(VCD_FILE): sim
 synth: $(JSON_FILE)
 $(JSON_FILE): $(HW_SRCS) | $(BUILD_DIR)
 	@echo "[SYNTHESIS] Compiling Hardware..."
-	@$(SYNTH) -p "read_verilog $(HW_SRCS); synth_gowin -top $(TOP) -json $(JSON_FILE)"
+	@$(SYNTH) -p "read_verilog -sv $(HW_SRCS); synth_gowin -top $(TOP) -json $(JSON_FILE)"
 
 pnr: $(PACK_FILE)
 $(PACK_FILE): $(JSON_FILE) $(CST)
@@ -94,6 +103,7 @@ $(FS_FILE): $(PACK_FILE)
 flash: bitstream
 	@echo "[FLASHING] Uploading to Tang Nano 1K..."
 	@$(FLASHER) -b $(BOARD) $(FS_FILE)
+	
 
 # --- UTILITY TARGETS ---
 $(BUILD_DIR):
@@ -115,6 +125,7 @@ help:
 	@echo "make sim      -> Compile and Run Simulation"
 	@echo "make view     -> Run Simulation and Open GTKWave"
 	@echo "--- Hardware ---"
+	@echo "make netlist  -> View visual schematic diagram of your RTL logic"
 	@echo "make bitstream-> Compile to FPGA bitstream (.fs)"
 	@echo "make flash    -> Flash bitstream to Tang Nano 1K"
 	@echo "--- Utilities ---"

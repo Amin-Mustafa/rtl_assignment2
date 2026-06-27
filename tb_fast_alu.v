@@ -66,7 +66,7 @@ module tb_fast_alu();
 
     // VCD dump for waveform viewing
     initial begin
-        $dumpfile("build/waves.vcd");
+        $dumpfile("build/fast_waves.vcd");
         $dumpvars(0, tb_fast_alu);
     end
 
