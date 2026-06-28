@@ -113,9 +113,25 @@ clean:
 	@echo "[CLEAN] Removing build artifacts..."
 	@rm -rf $(BUILD_DIR)
 
+CTAGS_PATH := "/c/ctags/ctags.exe"
+
 tags:
 	@echo "[CTAGS] Rebuilding navigation indexes..."
-	@ctags -R --languages=Verilog --kinds-Verilog=+m --fields=+nKz .
+	@$(CTAGS_PATH) -R --languages=Verilog --kinds-Verilog=+m --fields=+nKz .
+
+NETLISTSVG_PATH := "C:/nvm4w/nodejs/node_modules/netlistsvg/bin/netlistsvg.js"
+NODE_PATH       := "C:/nvm4w/nodejs/node.exe"
+
+SCHEM_DIR := schematics
+
+SKIN_PATH   := $(SCHEM_DIR)/compact_skin.svg
+
+netlist: $(HW_SRCS) | $(BUILD_DIR)
+	@echo "[NETLIST] Generating JSON..."
+	@yosys -p "read_verilog -sv $(HW_SRCS); hierarchy -top $(TOP); proc; opt; write_json $(SCHEM_DIR)/$(TOP).json" $(HW_SRCS)
+	@echo "[NETLIST] Rendering..."
+	@$(NODE_PATH) $(NETLISTSVG_PATH) $(SCHEM_DIR)/$(TOP).json -o $(SCHEM_DIR)/$(TOP).svg --skin $(SKIN_PATH)
+	@echo "[DONE   ] Check $(SCHEM_DIR)/$(TOP).svg"
 
 help:
 	@echo "----------------------------------------------------------------"

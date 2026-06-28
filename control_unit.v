@@ -38,7 +38,7 @@ module control_unit (
     wire mult_ready, div_ready, internal_div_zero;
     reg mult_start, div_start;
     
-    reg bg_is_mult; 
+    reg bg_is_mult;
     reg bg_is_div;
 
     fast_alu U_FAST (
