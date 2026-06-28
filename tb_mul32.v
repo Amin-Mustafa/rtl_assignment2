@@ -80,7 +80,7 @@ module tb_mul32 ();
 
     // VCD Dump for waveform viewing
     initial begin
-        $dumpfile("build/waves.vcd");
+        $dumpfile("build/mul_waves.vcd");
         $dumpvars(0, tb_mul32);
     end
 

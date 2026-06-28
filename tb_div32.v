@@ -79,7 +79,7 @@ module tb_div32 ();
     end
 
     initial begin
-        $dumpfile("build/waves.vcd");
+        $dumpfile("build/div_waves.vcd");
         $dumpvars(0, tb_div32);
     end
 
